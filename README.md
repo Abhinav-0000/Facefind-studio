@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # FaceFind Studio
 
 **FaceFind Studio** is a client-side AI face recognition web app that scans local photo folders or public Google Drive folders to find photos of a specific person—directly in the browser with no backend uploads.
@@ -48,3 +49,8 @@ Because browsers block certain features on `file://` URLs, run it with a local s
 
 ## Author
 Built by **Abhinav Rai**
+=======
+# Facefind-studio
+Client-side AI face recognition photo finder for local folders and public Google Drive links (WebGL, face-api.js, JSZip).
+>>>>>>> 8436fbddd3585957b14dd4a40d0a3582ff493a61
+
