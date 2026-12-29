@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FaceFind Studio — Client-Side AI Face Recognition Photo Finder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <header class="border-b border-slate-800 bg-slate-900/70 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white">FaceFind Studio</h1>
+        <p class="text-xs text-slate-400">Client-side AI face recognition — photos stay in your browser</p>
+      </div>
+      <span id="modelStatus" class="text-xs px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+        Loading AI models...
+      </span>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Left Controls -->
+    <section class="space-y-5 lg:col-span-1">
+      <!-- Reference Person -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">1. Reference Face(s)</h2>
+        <p class="text-xs text-slate-400">Upload 1–5 clear photos of the person you want to find.</p>
+        <input id="refInput" type="file" accept="image/*" multiple
+          class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
+        <div id="refPreviews" class="flex flex-wrap gap-2"></div>
+        <button id="buildProfileBtn" disabled
+          class="w-full py-2 px-3 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 transition">
+          Build Face Signature
+        </button>
+        <p id="refStatus" class="text-xs text-slate-400"></p>
+      </div>
+
+      <!-- Threshold -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+        <div class="flex justify-between text-xs">
+          <span class="font-semibold text-white">Match Strictness (Euclidean Distance)</span>
+          <span id="thresholdVal" class="text-indigo-400 font-mono">0.55</span>
+        </div>
+        <input id="thresholdSlider" type="range" min="0.40" max="0.65" step="0.01" value="0.55"
+          class="w-full accent-indigo-500" />
+        <div class="flex justify-between text-[11px] text-slate-500">
+          <span>0.40 (Strict)</span>
+          <span>0.65 (Loose)</span>
+        </div>
+      </div>
+
+      <!-- Photo Source -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">2. Photo Source</h2>
+        <div class="flex gap-2 text-xs">
+          <button id="tabLocal" class="flex-1 py-1.5 rounded-lg bg-indigo-600 text-white font-medium">Local Folder</button>
+          <button id="tabDrive" class="flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-medium">Google Drive</button>
+        </div>
+
+        <div id="localPanel" class="space-y-2">
+          <input id="folderInput" type="file" accept="image/*" multiple webkitdirectory directory
+            class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-700 file:text-white hover:file:bg-slate-600 cursor-pointer" />
+          <p class="text-[11px] text-slate-500">Select a folder of photos. Works offline with no API key.</p>
+        </div>
+
+        <div id="drivePanel" class="space-y-2 hidden">
+          <input id="driveUrl" type="text" placeholder="Public Google Drive Folder URL"
+            class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500" />
+          <input id="driveApiKey" type="password" placeholder="Google Drive API v3 Key"
+            class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500" />
+          <p class="text-[11px] text-slate-500">Folder must be set to "Anyone with the link can view".</p>
+        </div>
+
+        <button id="scanBtn" disabled
+          class="w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 transition">
+          Start Scanning
+        </button>
+        <div id="progressWrap" class="hidden space-y-1">
+          <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+            <div id="progressBar" class="bg-emerald-500 h-2 w-0 transition-all"></div>
+          </div>
+          <p id="scanStatus" class="text-xs text-slate-400"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results -->
+    <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-800">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Matched Photos</h2>
+          <p id="matchCount" class="text-xs text-slate-400">0 matches found</p>
+        </div>
+        <button id="zipBtn" disabled
+          class="py-1.5 px-3 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 transition">
+          Download All (.ZIP)
+        </button>
+      </div>
+
+      <div id="resultsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-4">
+        <p id="emptyState" class="col-span-full text-center text-xs text-slate-500 py-16">
+          Build a reference face signature and scan a folder to see matching photos here.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+    let modelsReady = false;
+    let faceMatcher = null;
+    let sourceMode = 'local';
+    let matchedItems = [];
+
+    const modelStatus = document.getElementById('modelStatus');
+    const refInput = document.getElementById('refInput');
+    const refPreviews = document.getElementById('refPreviews');
+    const buildProfileBtn = document.getElementById('buildProfileBtn');
+    const refStatus = document.getElementById('refStatus');
+    const thresholdSlider = document.getElementById('thresholdSlider');
+    const thresholdVal = document.getElementById('thresholdVal');
+    const tabLocal = document.getElementById('tabLocal');
+    const tabDrive = document.getElementById('tabDrive');
+    const localPanel = document.getElementById('localPanel');
+    const drivePanel = document.getElementById('drivePanel');
+    const folderInput = document.getElementById('folderInput');
+    const driveUrl = document.getElementById('driveUrl');
+    const driveApiKey = document.getElementById('driveApiKey');
+    const scanBtn = document.getElementById('scanBtn');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressBar = document.getElementById('progressBar');
+    const scanStatus = document.getElementById('scanStatus');
+    const resultsGrid = document.getElementById('resultsGrid');
+    const matchCount = document.getElementById('matchCount');
+    const zipBtn = document.getElementById('zipBtn');
+
+    async function loadModels() {
+      try {
+        await Promise.all([
+          faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+        ]);
+        modelsReady = true;
+        modelStatus.textContent = 'AI Models Ready';
+        modelStatus.className = 'text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        if (refInput.files.length) buildProfileBtn.disabled = false;
+      } catch (err) {
+        modelStatus.textContent = 'Model Load Failed';
+        modelStatus.className = 'text-xs px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30';
+        console.error(err);
+      }
+    }
+    loadModels();
+
+    thresholdSlider.addEventListener('input', () => {
+      thresholdVal.textContent = Number(thresholdSlider.value).toFixed(2);
+    });
+
+    tabLocal.addEventListener('click', () => {
+      sourceMode = 'local';
+      tabLocal.className = 'flex-1 py-1.5 rounded-lg bg-indigo-600 text-white font-medium';
+      tabDrive.className = 'flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-medium';
+      localPanel.classList.remove('hidden');
+      drivePanel.classList.add('hidden');
+    });
+
+    tabDrive.addEventListener('click', () => {
+      sourceMode = 'drive';
+      tabDrive.className = 'flex-1 py-1.5 rounded-lg bg-indigo-600 text-white font-medium';
+      tabLocal.className = 'flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-medium';
+      drivePanel.classList.remove('hidden');
+      localPanel.classList.add('hidden');
+    });
+
+    refInput.addEventListener('change', () => {
+      refPreviews.innerHTML = '';
+      Array.from(refInput.files).forEach(file => {
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(file);
+        img.className = 'w-14 h-14 object-cover rounded-lg border border-slate-700';
+        refPreviews.appendChild(img);
+      });
+      buildProfileBtn.disabled = !(modelsReady && refInput.files.length > 0);
+    });
+
+    buildProfileBtn.addEventListener('click', async () => {
+      buildProfileBtn.disabled = true;
+      refStatus.textContent = 'Analyzing reference faces...';
+      const descriptors = [];
+
+      for (const file of refInput.files) {
+        const img = await faceapi.bufferToImage(file);
+        const det = await faceapi.detectSingleFace(img).withFaceLandmarks().withFaceDescriptor();
+        if (det) descriptors.push(det.descriptor);
+      }
+
+      if (!descriptors.length) {
+        refStatus.textContent = 'No clear face detected. Try a closer photo.';
+        buildProfileBtn.disabled = false;
+        return;
+      }
+
+      const labeled = new faceapi.LabeledFaceDescriptors('Target', descriptors);
+      faceMatcher = new faceapi.FaceMatcher([labeled], Number(thresholdSlider.value));
+      refStatus.textContent = `Signature ready (${descriptors.length} face${descriptors.length > 1 ? 's' : ''} indexed).`;
+      scanBtn.disabled = false;
+      buildProfileBtn.disabled = false;
+    });
+
+    function extractFolderId(url) {
+      const m = url.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      return m ? m[1] : null;
+    }
+
+    async function fetchDriveImages(folderId, apiKey) {
+      const items = [];
+      let pageToken = '';
+      do {
+        const q = encodeURIComponent(`'${folderId}' in parents and mimeType contains 'image/' and trashed = false`);
+        const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&key=${apiKey}${pageToken ? `&pageToken=${pageToken}` : ''}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Drive API request failed. Check API key & folder permissions.');
+        const data = await res.json();
+        items.push(...(data.files || []));
+        pageToken = data.nextPageToken || '';
+      } while (pageToken);
+      return items;
+    }
+
+    scanBtn.addEventListener('click', async () => {
+      if (!faceMatcher) return;
+      // Rebuild matcher with latest threshold
+      const labeled = faceMatcher.labeledDescriptors;
+      faceMatcher = new faceapi.FaceMatcher(labeled, Number(thresholdSlider.value));
+
+      matchedItems = [];
+      resultsGrid.innerHTML = '';
+      matchCount.textContent = '0 matches found';
+      zipBtn.disabled = true;
+      progressWrap.classList.remove('hidden');
+      progressBar.style.width = '0%';
+      scanBtn.disabled = true;
+
+      try {
+        let targets = [];
+        if (sourceMode === 'local') {
+          targets = Array.from(folderInput.files)
+            .filter(f => f.type.startsWith('image/'))
+            .map(file => ({ name: file.name, getBlob: async () => file }));
+        } else {
+          const folderId = extractFolderId(driveUrl.value.trim());
+          const apiKey = driveApiKey.value.trim();
+          if (!folderId || !apiKey) throw new Error('Enter both a valid Drive folder URL and API key.');
+          scanStatus.textContent = 'Fetching Drive file list...';
+          const files = await fetchDriveImages(folderId, apiKey);
+          targets = files.map(f => ({
+            name: f.name,
+            getBlob: async () => {
+              const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media&key=${apiKey}`);
+              if (!r.ok) throw new Error(`Failed to fetch ${f.name}`);
+              return await r.blob();
+            }
+          }));
+        }
+
+        if (!targets.length) throw new Error('No images found to scan.');
+
+        for (let i = 0; i < targets.length; i++) {
+          const item = targets[i];
+          scanStatus.textContent = `Scanning ${i + 1} / ${targets.length}: ${item.name}`;
+          progressBar.style.width = `${Math.round(((i + 1) / targets.length) * 100)}%`;
+
+          try {
+            const blob = await item.getBlob();
+            const img = await faceapi.bufferToImage(blob);
+            const detections = await faceapi.detectAllFaces(img).withFaceLandmarks().withFaceDescriptors();
+
+            const match = detections
+              .map(d => faceMatcher.findBestMatch(d.descriptor))
+              .find(m => m.label === 'Target');
+
+            if (match) {
+              const objUrl = URL.createObjectURL(blob);
+              matchedItems.push({ name: item.name, blob, distance: match.distance });
+              matchCount.textContent = `${matchedItems.length} match${matchedItems.length === 1 ? '' : 'es'} found`;
+              zipBtn.disabled = false;
+
+              const card = document.createElement('div');
+              card.className = 'bg-slate-950 border border-slate-800 rounded-lg overflow-hidden';
+              card.innerHTML = `
+                <img src="${objUrl}" alt="${item.name}" class="w-full h-40 object-cover" />
+                <div class="p-2 flex items-center justify-between text-[11px]">
+                  <span class="truncate text-slate-300" title="${item.name}">${item.name}</span>
+                  <span class="ml-2 text-emerald-400 font-mono shrink-0">${((1 - match.distance) * 100).toFixed(0)}%</span>
+                </div>`;
+              resultsGrid.appendChild(card);
+            }
+          } catch (imgErr) {
+            console.warn('Skipped', item.name, imgErr);
+          }
+        }
+        scanStatus.textContent = `Done! Scanned ${targets.length} photos.`;
+      } catch (err) {
+        scanStatus.textContent = err.message;
+      } finally {
+        scanBtn.disabled = false;
+      }
+    });
+
+    zipBtn.addEventListener('click', async () => {
+      if (!matchedItems.length) return;
+      zipBtn.disabled = true;
+      zipBtn.textContent = 'Zipping...';
+      const zip = new JSZip();
+      matchedItems.forEach(item => zip.file(item.name, item.blob));
+      const content = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(content);
+      a.download = 'facefind-matches.zip';
+      a.click();
+      zipBtn.textContent = 'Download All (.ZIP)';
+      zipBtn.disabled = false;
+    });
+  </script>
+</body>
+</html>
